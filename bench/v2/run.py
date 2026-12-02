@@ -235,6 +235,35 @@ def sysbench_cmd(rows, pattern, threads, secs, cnf_path):
             f"{rt} --threads={threads} --time={secs} --report-interval=10 --mysql-ignore-errors=all run")
 
 
+
+def _measure_loop(a, sb, logf, iv, samp, cnf_path, r):
+    """Read sysbench's 10 s reports: adaptive warm-up end, measured window, stall check. State goes back through r."""
+    warm_end, s0, outcome = None, None, "ok"
+    for line in sb.stdout:
+        logf.write(line)
+        m = re.search(r"\[ (\d+)s \].*?tps: ([\d.]+).*?lat \(ms,95%\): ([\d.]+).*?err/s: ([\d.]+)", line)
+        if not m:
+            continue
+        t, tps, p95, err = int(m.group(1)), float(m.group(2)), float(m.group(3)), float(m.group(4))
+        iv.append((t, tps, p95, err))
+        if samp.stall:
+            outcome = "stall"
+            break
+        if warm_end is None and t >= WARM_MIN:
+            last = [x[1] for x in iv if x[0] > t - 120]
+            prev = [x[1] for x in iv if t - 240 < x[0] <= t - 120]
+            pm = sum(prev) / len(prev) if prev else 0
+            steady = bool(prev) and pm > 0 and abs(sum(last) / len(last) / pm - 1) <= 0.03
+            st = snap(cnf_path).get("status", {})
+            full = a.engine != "innodb" or (st.get("Innodb_buffer_pool_pages_free", 1) / max(st.get("Innodb_buffer_pool_pages_total", 1), 1) < 0.01)
+            if (steady and full) or t >= WARM_MAX:
+                warm_end = t
+                r["warm_s"], r["warm_capped"] = t, t >= WARM_MAX and not (steady and full)
+                s0 = snap(cnf_path)
+        if warm_end is not None and t >= warm_end + MEASURE:
+            break
+    r["_warm_end"], r["_s0"], r["_outcome"] = warm_end, s0, outcome
+
 def point(a):
     os.makedirs(CFG["out"], exist_ok=True); os.makedirs(CFG["run"], exist_ok=True)
     pid = f"{a.engine}-{a.mode}-{a.mem}" + (f"-k{a.knob}" if a.knob else "") + f"-{a.pattern}-r{a.rows // 1000000}m" + (f"-{a.tag}" if a.tag else "")
@@ -258,29 +287,15 @@ def point(a):
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, preexec_fn=os.setsid)
     iv, warm_end, s0, outcome = [], None, None, "ok"
     logf = open(os.path.join(CFG["out"], f"sb-{pid}.log"), "w")
-    for line in sb.stdout:
-        logf.write(line)
-        m = re.search(r"\[ (\d+)s \].*?tps: ([\d.]+).*?lat \(ms,95%\): ([\d.]+).*?err/s: ([\d.]+)", line)
-        if not m:
-            continue
-        t, tps, p95, err = int(m.group(1)), float(m.group(2)), float(m.group(3)), float(m.group(4))
-        iv.append((t, tps, p95, err))
-        if samp.stall:
-            outcome = "stall"
-            break
-        if warm_end is None and t >= WARM_MIN:
-            last = [x[1] for x in iv if x[0] > t - 120]
-            prev = [x[1] for x in iv if t - 240 < x[0] <= t - 120]
-            steady = prev and abs(sum(last) / len(last) / (sum(prev) / len(prev)) - 1) <= 0.03
-            st = snap(cnf_path).get("status", {})
-            full = a.engine != "innodb" or (st.get("Innodb_buffer_pool_pages_free", 1) / max(st.get("Innodb_buffer_pool_pages_total", 1), 1) < 0.01)
-            if (steady and full) or t >= WARM_MAX:
-                warm_end = t
-                r["warm_s"], r["warm_capped"] = t, t >= WARM_MAX and not (steady and full)
-                s0 = snap(cnf_path)
-        if warm_end is not None and t >= warm_end + MEASURE:
-            break
-    os.killpg(sb.pid, signal.SIGTERM); sb.wait(); logf.close()
+    try:
+        _measure_loop(a, sb, logf, iv, samp, cnf_path, r)
+    finally:                                # never leave sysbench running (a crash once left 64 threads behind)
+        try:
+            os.killpg(sb.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    warm_end, s0, outcome = r.pop("_warm_end"), r.pop("_s0"), r.pop("_outcome")
+    sb.wait(); logf.close()
     s1 = snap(cnf_path)
     samp.stop_ev.set(); samp.join()
     if outcome == "stall":
