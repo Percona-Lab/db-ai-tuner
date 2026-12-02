@@ -28,8 +28,9 @@ cd $SRC
 git -C tidesdb-mysql checkout -q $PORT_REF
 [ -d tidesdb ] || git clone -q --depth=1 --branch $TIDESDB_TAG https://github.com/tidesdb/tidesdb.git
 for p in tidesdb-mysql/docker/patches/tidesdb/*.patch; do
-  git -C tidesdb apply --reverse --check "$p" 2>/dev/null && continue
-  git -C tidesdb apply "$p" && log "patched TidesDB: $(basename $p)"
+  # absolute path: git -C changes directory first (a relative path silently skipped the patch until 2026-12-02)
+  git -C tidesdb apply --reverse --check "$SRC/$p" 2>/dev/null && { log "already patched: $(basename $p)"; continue; }
+  git -C tidesdb apply "$SRC/$p" && log "patched TidesDB: $(basename $p)" || { log "PATCH FAILED: $p"; exit 1; }
 done
 if [ ! -d percona-server ]; then
   git clone -q --depth=1 --branch $PS_TAG https://github.com/percona/percona-server.git

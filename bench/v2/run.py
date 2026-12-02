@@ -60,7 +60,7 @@ open_files_limit = 65535
 plugin-load-add = ha_rocksdb.so
 plugin-load-add = ha_tidesdb.so
 # binary log on for every engine (TidesDB hangs without it), not synced, purged quickly
-log_bin = {CFG['run']}/binlog
+{'log_bin = ' + CFG['run'] + '/binlog' if os.environ.get('V2_BINLOG', '1') == '1' else 'disable_log_bin'}
 sync_binlog = 0
 binlog_format = ROW
 binlog_expire_logs_seconds = 60
@@ -81,7 +81,7 @@ innodb_buffer_pool_dump_at_shutdown = OFF
     if engine == "tidesdb":
         c += f"loose_tidesdb_block_cache_size = {int(mem_gb * 2**30)}\n"
         # default 256 open SSTables: once a data set has more files, readers and compaction deadlock on the fd budget
-        c += "loose_tidesdb_max_open_sstables = 16384\n"
+        c += f"loose_tidesdb_max_open_sstables = {os.environ.get('V2_TIDESDB_MAX_OPEN', '16384')}\n"
     c += f"[client]\nsocket = {CFG['run']}/mysqld.sock\n"
     p = os.path.join(CFG["run"], "my.cnf")
     wr(p, c)
