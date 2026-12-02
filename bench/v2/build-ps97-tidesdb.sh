@@ -8,7 +8,7 @@ set -euo pipefail
 PS_TAG=${PS_TAG:-Percona-Server-9.7.2-3}
 PORT_REF=${PORT_REF:-v0.5.0}
 TIDESDB_TAG=${TIDESDB_TAG:-v10.0.1}
-W=/data/ps97; SRC=$W/src; PREFIX=/opt/ps97
+W=${W:-/data/ps97}; SRC=$W/src; PREFIX=${PREFIX:-/opt/ps97}
 mkdir -p $W $SRC
 exec > >(tee -a $W/build.log) 2>&1
 log() { echo "$(date -u +%FT%T) $*"; }
