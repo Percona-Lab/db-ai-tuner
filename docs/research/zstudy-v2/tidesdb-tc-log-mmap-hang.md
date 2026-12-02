@@ -26,3 +26,5 @@ Side effect: after a kill the leftover tc.log names 3 engines; starting with 2 f
 engines that support two-phase commit protocol") until tc.log is removed.
 
 Workaround: run TidesDB with the binary log on (the binlog becomes the transaction coordinator).
+
+Re-test 2026-12-02: the original builds did not actually apply the port's TidesDB patch (relative path with git -C). With the patch applied, on the v2 box (EPYC 4245P, Ubuntu 26.04.1, kernel 7.0), the bug reproduces (comment posted on the issue).

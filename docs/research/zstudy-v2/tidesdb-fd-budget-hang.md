@@ -13,3 +13,5 @@ what would reduce the file count, but it needs the same budget, so nothing progr
 
 Workaround: `tidesdb_max_open_sstables = 16384` and `open_files_limit = 65535`. With it a 13-minute run did not hang,
 but throughput drifted down (~1,300 -> ~950 tps) as SSTables grew to 1,557: compaction falls behind at 64 writers.
+
+Re-test 2026-12-02: the original builds did not actually apply the port's TidesDB patch (relative path with git -C). With the patch applied, on the v2 box (EPYC 4245P, Ubuntu 26.04.1, kernel 7.0), the bug reproduces (comment posted on the issue).
