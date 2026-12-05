@@ -6,8 +6,8 @@
 # usage: build-ps97-tidesdb.sh [wait-for-file]   (log: /data/ps97/build.log)
 set -euo pipefail
 PS_TAG=${PS_TAG:-Percona-Server-9.7.2-3}
-PORT_REF=${PORT_REF:-v0.5.0}
-TIDESDB_TAG=${TIDESDB_TAG:-v10.0.1}
+PORT_REF=${PORT_REF:-v0.6.1}
+TIDESDB_TAG=${TIDESDB_TAG:-v10.2.1}
 W=${W:-/data/ps97}; SRC=$W/src; PREFIX=${PREFIX:-/opt/ps97}
 mkdir -p $W $SRC
 exec > >(tee -a $W/build.log) 2>&1
