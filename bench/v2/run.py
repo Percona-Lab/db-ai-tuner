@@ -81,7 +81,8 @@ innodb_buffer_pool_dump_at_shutdown = OFF
     if engine == "tidesdb":
         c += f"loose_tidesdb_block_cache_size = {int(mem_gb * 2**30)}\n"
         # default 256 open SSTables: once a data set has more files, readers and compaction deadlock on the fd budget
-        c += f"loose_tidesdb_max_open_sstables = {os.environ.get('V2_TIDESDB_MAX_OPEN', '16384')}\n"
+        if os.environ.get('V2_TIDESDB_MAX_OPEN', '16384') != 'default':      # 'default': leave the plugin's own value
+            c += f"loose_tidesdb_max_open_sstables = {os.environ.get('V2_TIDESDB_MAX_OPEN', '16384')}\n"
     c += f"[client]\nsocket = {CFG['run']}/mysqld.sock\n"
     p = os.path.join(CFG["run"], "my.cnf")
     wr(p, c)
