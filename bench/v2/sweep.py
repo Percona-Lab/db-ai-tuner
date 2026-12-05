@@ -63,6 +63,9 @@ def main():
         return
     for i, p in enumerate(plan):
         res = results()
+        prev_group = plan[i - 1].get("group") if i else None
+        if prev_group and p.get("group") != prev_group:
+            finish_group(plan, prev_group)
         if pid(p) in res:
             continue
         sk = series_key(p)
@@ -73,19 +76,48 @@ def main():
             continue
         if not os.path.isdir(os.path.join(BASE, f"{p['engine']}-r{p['rows'] // 1000000}m")):
             subprocess.run([sys.executable, RUN, "load", "--engine", p["engine"], "--rows", str(p["rows"])], check=True)
-        args = [sys.executable, RUN, "point", "--engine", p["engine"], "--mode", p["mode"], "--mem", str(p["mem"]),
-                "--rows", str(p["rows"]), "--pattern", p["pattern"]]
-        if p.get("knob"):
-            args += ["--knob", str(p["knob"])]
-        if p.get("tag"):
-            args += ["--tag", p["tag"]]
-        if p.get("threads"):
-            args += ["--threads", str(p["threads"])]
-        r = subprocess.run(args)
-        if r.returncode and pid(p) not in results():
-            with open(os.path.join(OUT, "results.jsonl"), "a") as f:
-                f.write(json.dumps({"id": pid(p), **p, "outcome": "start-failed", "rc": r.returncode}) + "\n")
+        run_point(p)
+    if plan:
+        finish_group(plan, plan[-1].get("group"))
     print("SWEEPDONE")
+
+
+def run_point(p):
+    args = [sys.executable, RUN, "point", "--engine", p["engine"], "--mode", p["mode"], "--mem", str(p["mem"]),
+            "--rows", str(p["rows"]), "--pattern", p["pattern"]]
+    for k in ("knob", "tag", "threads"):
+        if p.get(k):
+            args += [f"--{k}", str(p[k])]
+    r = subprocess.run(args)
+    if r.returncode and pid(p) not in results():
+        with open(os.path.join(OUT, "results.jsonl"), "a") as f:
+            f.write(json.dumps({"id": pid(p), **p, "outcome": "start-failed", "rc": r.returncode}) + "\n")
+
+
+def finish_group(plan, group):
+    """After a (size, pattern) group: repeat each method's best point twice (tags r2, r3); then, if no later group
+    uses this data size, delete its pristine copies."""
+    res = results()
+    pts = [p for p in plan if p.get("group") == group and not p.get("tag")]
+    best = {}
+    for p in pts:
+        x = res.get(pid(p), {})
+        if x.get("outcome") == "ok" and x.get("tps"):
+            m = (p["engine"], p["mode"])
+            if m not in best or x["tps"] > res[pid(best[m])]["tps"]:
+                best[m] = p
+    for tag in ("r2", "r3"):
+        for m, p in sorted(best.items()):
+            q = dict(p, tag=tag)
+            if pid(q) not in results():
+                run_point(q)
+    rows = pts[0]["rows"] if pts else None
+    later = [p for p in plan[[i for i, p in enumerate(plan) if p.get("group") == group][-1] + 1:] if p["rows"] == rows]
+    if rows and not later:
+        for e in ("innodb", "innodbz", "rocksdb", "tidesdb"):
+            d = os.path.join(BASE, f"{e}-r{rows // 1000000}m")
+            if os.path.isdir(d):
+                subprocess.run(["rm", "-rf", d])
 
 
 if __name__ == "__main__":

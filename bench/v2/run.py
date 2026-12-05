@@ -72,7 +72,7 @@ innodb_buffer_pool_instances = 8
 innodb_buffer_pool_load_at_startup = OFF
 innodb_buffer_pool_dump_at_shutdown = OFF
 """
-    if engine == "innodb":
+    if engine in ("innodb", "innodbz"):
         c += f"innodb_buffer_pool_size = {mem_gb}G\n"
     else:
         c += "innodb_buffer_pool_size = 1G\n"
@@ -127,7 +127,7 @@ def swap_mode(mode, knob):
     z = "/sys/module/zswap/parameters/"
     wr(z + "enabled", "N")
     if not os.path.exists(CFG["swapfile"]):
-        sh(f"fallocate -l 64G {CFG['swapfile']} && chmod 600 {CFG['swapfile']} && mkswap -q {CFG['swapfile']}")
+        sh(f"fallocate -l {os.environ.get('V2_SWAP_GB', '160')}G {CFG['swapfile']} && chmod 600 {CFG['swapfile']} && mkswap -q {CFG['swapfile']}")
     if mode == "normal":
         sh("sysctl -q vm.swappiness=60 vm.page-cluster=3 vm.watermark_boost_factor=15000 vm.watermark_scale_factor=10")
         sh(f"swapon {CFG['swapfile']}")          # protection, on the data disk
@@ -256,7 +256,7 @@ def _measure_loop(a, sb, logf, iv, samp, cnf_path, r):
             pm = sum(prev) / len(prev) if prev else 0
             steady = bool(prev) and pm > 0 and abs(sum(last) / len(last) / pm - 1) <= 0.03
             st = snap(cnf_path).get("status", {})
-            full = a.engine != "innodb" or (st.get("Innodb_buffer_pool_pages_free", 1) / max(st.get("Innodb_buffer_pool_pages_total", 1), 1) < 0.01)
+            full = a.engine not in ("innodb", "innodbz") or (st.get("Innodb_buffer_pool_pages_free", 1) / max(st.get("Innodb_buffer_pool_pages_total", 1), 1) < 0.01)
             if (steady and full) or t >= WARM_MAX:
                 warm_end = t
                 r["warm_s"], r["warm_capped"] = t, t >= WARM_MAX and not (steady and full)
@@ -347,7 +347,7 @@ def load(a):
     sh(f"{PS}/bin/mysqld --defaults-file={cnf_path} --initialize-insecure")
     start_server(cnf_path)
     mysql("CREATE USER sbtest@localhost IDENTIFIED BY 'sbtest'; GRANT ALL ON *.* TO sbtest@localhost; CREATE DATABASE sbtest", cnf_path)
-    eng = {"innodb": "innodb", "rocksdb": "rocksdb", "tidesdb": "tidesdb"}[a.engine]
+    eng = {"innodb": "innodb", "innodbz": "innodb", "rocksdb": "rocksdb", "tidesdb": "tidesdb"}[a.engine]
     t0 = time.time()
     # TidesDB: one loader connection (concurrent bulk loads hit false write conflicts in v0.5.0)
     thr = 1 if a.engine == "tidesdb" else 16
@@ -356,6 +356,9 @@ def load(a):
        f"--mysql-storage-engine={eng} --threads={thr} prepare > {CFG['out']}/load-{a.engine}-r{a.rows // 1000000}m.log 2>&1")
     if a.engine == "rocksdb":
         mysql("SET GLOBAL rocksdb_force_flush_memtable_now = 1", cnf_path)
+    if a.engine == "innodbz":   # InnoDB table compression (zlib, default level 6), 4 ALTERs at a time
+        sh(f"for t in $(seq 1 16); do echo 'ALTER TABLE sbtest.sbtest'$t' ROW_FORMAT=COMPRESSED KEY_BLOCK_SIZE=8;'; done | "
+           f"xargs -P 4 -d '\\n' -I{{}} {PS}/bin/mysql --defaults-file={cnf_path} -uroot -e '{{}}'")
     stop_server(cnf_path)
     base = os.path.join(CFG["base"], f"{a.engine}-r{a.rows // 1000000}m")
     sh(f"rm -rf {base}; rsync -a {CFG['datadir']}/ {base}/; rm -f {base}/binlog.* {CFG['run']}/binlog.*")
@@ -366,7 +369,7 @@ def load(a):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", choices=["load", "point"])
-    ap.add_argument("--engine", required=True, choices=["innodb", "rocksdb", "tidesdb"])
+    ap.add_argument("--engine", required=True, choices=["innodb", "innodbz", "rocksdb", "tidesdb"])
     ap.add_argument("--rows", type=int, required=True)
     ap.add_argument("--pct", type=int, default=10)
     ap.add_argument("--mode", default="normal")
