@@ -144,6 +144,8 @@ def swap_mode(mode, knob):
         sh("sysctl -q vm.swappiness=100")
         for k, v in (("compressor", "lz4"), ("zpool", "zsmalloc"), ("max_pool_percent", knob),
                      ("shrinker_enabled", "N" if mode == "zswapnos" else "Y"), ("enabled", "Y")):
+            if k == "zpool" and not os.access(z + k, os.W_OK):   # kernel 7.0: zsmalloc only, no zpool parameter
+                continue
             wr(z + k, v)
         sh(f"swapon {CFG['swapfile']}")
     else:
