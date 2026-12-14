@@ -22,6 +22,7 @@ CFG = dict(datadir=os.environ.get("V2_DATADIR", "/data/v2/data"),          # dat
            out=os.environ.get("V2_OUT", "/root/v2/out"),
            datadev=os.environ.get("V2_DATADEV", "sda"))
 SB_LUA = "/root/bench/sysbench-z"
+SYSBENCH = os.environ.get("V2_SYSBENCH", "sysbench")   # 1.1 (built from source) for zipfian; 1.0.20 has none
 WARM_MIN, WARM_MAX, MEASURE = int(os.environ.get("V2_WARM_MIN", 600)), int(os.environ.get("V2_WARM_MAX", 1800)), int(os.environ.get("V2_MEASURE", 900))
 
 
@@ -231,9 +232,10 @@ class Sampler(threading.Thread):
 
 
 def sysbench_cmd(rows, pattern, threads, secs, cnf_path):
-    rt = {"uniform": "--rand-type=uniform", "zipf08": "--rand-type=zipfian --rand-zipfian-exp=0.8",
-          "zipf10": "--rand-type=zipfian --rand-zipfian-exp=1.0"}[pattern]
-    return (f"LUA_PATH='{SB_LUA}/?.lua;;' sysbench {SB_LUA}/oltp_read_write.lua --mysql-user=sbtest --mysql-password=sbtest "
+    # zipfian via sysbench-compressible's --rand-zipf-exp (sysbench 1.0.20 has no zipfian; 1.1 is ~11% slower)
+    rt = {"uniform": "--rand-type=uniform", "zipf08": "--rand-zipf-exp=0.8", "zipf099": "--rand-zipf-exp=0.99",
+          "zipf099s": "--rand-zipf-exp=0.99 --rand-zipf-scramble=on"}[pattern]
+    return (f"LUA_PATH='{SB_LUA}/?.lua;;' {SYSBENCH} {SB_LUA}/oltp_read_write.lua --mysql-user=sbtest --mysql-password=sbtest "
             f"--mysql-socket={CFG['run']}/mysqld.sock --mysql-db=sbtest --tables=16 --table-size={rows} --data-random-pct=10 "
             f"{rt} --threads={threads} --time={secs} --report-interval=10 --mysql-ignore-errors=all run")
 

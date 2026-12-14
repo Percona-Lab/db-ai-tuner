@@ -8,7 +8,7 @@ InnoDB tables per 1M rows per table, ~3.3x with lz4). RAM available: ~30.5 GB.
 import json, math, sys
 
 SIZES = {7: 24, 15: 48, 22: 72, 29: 96, 44: 144}          # rows (M per table) -> ~GB of tables
-PATTERNS = {"uniform": [7, 15, 22, 29, 44], "zipf08": [15, 29, 44], "zipf10": [15, 29, 44]}
+PATTERNS = {"uniform": [7, 15, 22, 29, 44], "zipf08": [15, 29, 44], "zipf099": [15, 29, 44], "zipf099s": [29, 44]}
 NORMAL_BP = [16, 20, 24, 26]
 
 
