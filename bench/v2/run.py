@@ -123,8 +123,16 @@ def start_server(cnf_path):
 def swap_mode(mode, knob):
     sh("swapoff -a", check=False)
     if os.path.exists("/dev/zram0"):
-        sh("swapoff /dev/zram0", check=False)
-        wr("/sys/block/zram0/reset", 1)
+        # the reset can return EBUSY for a moment after swapoff (seen 5 times in v2): retry for up to a minute
+        for attempt in range(30):
+            sh("swapoff /dev/zram0", check=False)
+            try:
+                wr("/sys/block/zram0/reset", 1)
+                break
+            except OSError:
+                time.sleep(2)
+        else:
+            raise RuntimeError("zram0 reset stayed busy for 60 s")
     z = "/sys/module/zswap/parameters/"
     wr(z + "enabled", "N")
     if not os.path.exists(CFG["swapfile"]):

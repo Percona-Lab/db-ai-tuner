@@ -39,7 +39,7 @@ def results():
 def stopped(series_points, res):
     """True once the series should not continue (see the module docstring)."""
     done = [res[pid(p)] for p in series_points if pid(p) in res]
-    if any(x.get("outcome") in ("stall", "hang", "start-failed") for x in done):
+    if any(x.get("outcome") in ("stall", "hang") for x in done):     # a failed start says nothing about the series
         return True
     tps = [x.get("tps") or 0 for x in done if x.get("outcome") == "ok"]
     if len(tps) >= 3:
